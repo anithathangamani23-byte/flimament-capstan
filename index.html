@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#090d12">
+  <title>Tungsten-Glow Capstan</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="game-shell" aria-label="Tungsten-Glow Capstan game">
+    <header class="game-header">
+      <div>
+        <p class="eyebrow">VACUUM SYSTEMS // UNIT 07</p>
+        <h1>Tungsten-Glow <span>Capstan</span></h1>
+      </div>
+      <div class="status" aria-label="System status">
+        <span class="status-light" aria-hidden="true"></span>
+        SYSTEM STABLE
+      </div>
+    </header>
+
+    <section class="game-frame">
+      <div class="corner corner-tl" aria-hidden="true"></div>
+      <div class="corner corner-tr" aria-hidden="true"></div>
+      <div class="corner corner-bl" aria-hidden="true"></div>
+      <div class="corner corner-br" aria-hidden="true"></div>
+
+      <canvas id="gameCanvas" aria-label="Tungsten-Glow Capstan game canvas">
+        Your browser does not support HTML5 Canvas.
+      </canvas>
+
+      <div id="loadingScreen" class="loading-screen" role="status" aria-live="polite">
+        <div class="tube-loader" aria-hidden="true">
+          <span class="tube-glass"></span>
+          <span class="tube-filament"></span>
+        </div>
+        <p>CALIBRATING CAPSTAN</p>
+        <div class="loading-track"><span id="loadingBar"></span></div>
+        <small id="loadingText">INITIALIZING VACUUM ARRAY</small>
+      </div>
+    </section>
+
+    <footer class="game-footer">
+      <span>CHAMBER TEMP <b id="temperature">21.6°C</b></span>
+      <span>CORE SIGNAL <b>STANDBY</b></span>
+    </footer>
+  </main>
+
+  <script src="game.js"></script>
+</body>
+</html>
