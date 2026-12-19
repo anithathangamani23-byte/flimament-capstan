@@ -17,6 +17,7 @@ const capstan = {
   rotationVelocity: 0,
   interactionRange: 105,
   active: false,
+  engaged: false,
   ratchetActive: false,
   ratchetPulse: 0,
   chainLength: 260,
@@ -490,6 +491,39 @@ function drawAtmosphericLighting(time) {
   context.restore();
 }
 
+function drawCapstanInteractionHud() {
+  const nearby = capstan.active;
+  const engaged = nearby && capstan.engaged;
+
+  if (engaged) {
+    context.fillStyle = "rgba(7, 12, 15, 0.82)";
+    context.fillRect(displayWidth * 0.5 - 145, 18, 290, 52);
+    context.strokeStyle = "#77d8cb";
+    context.strokeRect(displayWidth * 0.5 - 145, 18, 290, 52);
+    context.fillStyle = "#77d8cb";
+    context.font = "700 11px monospace";
+    context.textAlign = "center";
+    context.fillText(capstan.ratchetActive ? "RATCHET ENGAGED" : "CAPSTAN ACTIVATED", displayWidth * 0.5, 39);
+    context.fillStyle = "#d9e2e3";
+    context.font = "9px monospace";
+    context.fillText("HOLD E  RATCHET   |   RELEASE E  STOP", displayWidth * 0.5, 57);
+    context.textAlign = "left";
+    return;
+  }
+
+  if (nearby) {
+    context.fillStyle = "rgba(7, 12, 15, 0.88)";
+    context.fillRect(displayWidth * 0.5 - 82, displayHeight * 0.18, 164, 34);
+    context.strokeStyle = "#ffb14a";
+    context.strokeRect(displayWidth * 0.5 - 82, displayHeight * 0.18, 164, 34);
+    context.fillStyle = "#ffe1a3";
+    context.font = "700 10px monospace";
+    context.textAlign = "center";
+    context.fillText("[ E ] ACTIVATE CAPSTAN", displayWidth * 0.5, displayHeight * 0.18 + 21);
+    context.textAlign = "left";
+  }
+}
+
 function drawLabDetails() {
   context.fillStyle = "rgba(202, 216, 213, 0.28)";
   context.font = "10px monospace";
@@ -538,7 +572,8 @@ function update(deltaTime, elapsedTime) {
 
   const floor = createPlatform(0, getFloorY(), displayWidth, displayHeight - getFloorY(), "floor");
   capstan.active = isPlayerInCapstanRange();
-  const operatingRatchet = capstan.active && keys.has("KeyE");
+  if (!capstan.active) capstan.engaged = false;
+  const operatingRatchet = capstan.active && capstan.engaged && keys.has("KeyE");
 
   if (operatingRatchet && capstan.chainLength > capstan.chainMinLength) {
     capstan.rotationVelocity = Math.min(3.4, capstan.rotationVelocity + physicsRatchetAcceleration * deltaTime);
@@ -638,6 +673,7 @@ function render(elapsedTime) {
   drawAtmosphericLighting(elapsedTime);
   drawCapstan(elapsedTime);
   drawLabDetails();
+  drawCapstanInteractionHud();
   drawPlayer(elapsedTime);
 }
 
@@ -684,6 +720,9 @@ function initializeGame() {
       event.preventDefault();
       keys.add(event.code);
     }
+    if (event.code === "KeyE" && !event.repeat && capstan.active) {
+      capstan.engaged = true;
+    }
     if (event.code === "Space" && !event.repeat) {
       event.preventDefault();
       jumpQueued = true;
@@ -691,6 +730,7 @@ function initializeGame() {
   });
   window.addEventListener("keyup", (event) => {
     keys.delete(event.code);
+    if (event.code === "KeyE") capstan.engaged = false;
   });
   window.addEventListener("blur", () => keys.clear());
 
