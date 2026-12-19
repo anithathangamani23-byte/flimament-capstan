@@ -85,6 +85,10 @@ function createAnode(xRatio, yRatio, width, height, id) {
     height,
     temperature: 32,
     activeTemperature: 92,
+    warningThreshold: 68,
+    overheatThreshold: 88,
+    state: "normal",
+    overheatTimer: 0,
     active: false,
     collisionFlash: 0
   };
@@ -106,6 +110,14 @@ const barrierPhases = {
   index: 0,
   elapsed: 0,
   warningDuration: 2
+};
+
+const anodeHazards = {
+  level: 1,
+  profiles: {
+    1: { heatingRate: 11, coolingRate: 5.5, warningLead: 18, overheatDuration: 4 },
+    2: { heatingRate: 15, coolingRate: 4.5, warningLead: 12, overheatDuration: 3 }
+  }
 };
 
 const hauling = {
@@ -721,13 +733,34 @@ function drawBarriers(time) {
 }
 
 function updateAnodes(deltaTime) {
+  const profile = anodeHazards.profiles[anodeHazards.level] || anodeHazards.profiles[1];
   anodes.forEach((anode, index) => {
     anode.active = capstan.ratchetActive || (capstan.active && capstan.engaged);
-    const targetTemperature = anode.active
-      ? anode.activeTemperature + index * 7
-      : 32;
-    const temperatureDelta = (targetTemperature - anode.temperature) * Math.min(1, deltaTime * (anode.active ? 0.9 : 0.55));
-    anode.temperature += temperatureDelta;
+
+    if (anode.active) {
+      anode.temperature += profile.heatingRate * deltaTime + index * deltaTime * 0.25;
+    } else {
+      anode.temperature -= profile.coolingRate * deltaTime;
+    }
+    anode.temperature = Math.max(32, Math.min(100, anode.temperature));
+
+    if (anode.temperature >= anode.overheatThreshold) {
+      anode.state = "overheat";
+      anode.overheatTimer += deltaTime;
+    } else if (anode.temperature >= anode.warningThreshold) {
+      anode.state = "warning";
+      anode.overheatTimer = 0;
+    } else {
+      anode.state = "normal";
+      anode.overheatTimer = 0;
+    }
+
+    if (anode.state === "overheat" && anode.overheatTimer >= profile.overheatDuration && !anode.active) {
+      anode.state = "cooldown";
+    }
+    if (anode.state === "cooldown" && anode.temperature <= anode.warningThreshold) {
+      anode.state = "normal";
+    }
     if (anode.collisionFlash > 0) anode.collisionFlash -= deltaTime;
   });
 }
@@ -755,10 +788,15 @@ function drawAnodes(time) {
 
     context.save();
     context.translate(anode.x + anode.width * 0.5, anode.y);
-    context.shadowColor = anode.active ? `rgba(255, 132, 74, ${0.35 + heat * 0.5})` : "rgba(119, 216, 203, 0.18)";
-    context.shadowBlur = anode.active ? 18 * pulse : 6;
+    const danger = anode.state === "warning" || anode.state === "overheat";
+    context.shadowColor = anode.state === "overheat"
+      ? `rgba(255, 58, 58, ${0.55 + pulse * 0.35})`
+      : anode.active ? `rgba(255, 132, 74, ${0.35 + heat * 0.5})` : "rgba(119, 216, 203, 0.18)";
+    context.shadowBlur = danger ? 22 * pulse : anode.active ? 18 * pulse : 6;
 
-    context.fillStyle = anode.active
+    context.fillStyle = anode.state === "overheat"
+      ? `rgba(255, 58, 58, ${0.18 + pulse * 0.18})`
+      : anode.active
       ? `rgba(255, 177, 74, ${0.12 + heat * 0.12})`
       : "rgba(119, 216, 203, 0.08)";
     context.strokeStyle = anode.active ? "rgba(255, 177, 74, 0.72)" : "rgba(194, 224, 219, 0.42)";
@@ -783,7 +821,7 @@ function drawAnodes(time) {
     context.fillStyle = anode.active ? "rgba(255, 177, 74, 0.8)" : "rgba(202, 216, 213, 0.45)";
     context.font = "700 7px monospace";
     context.textAlign = "center";
-    context.fillText(anode.active ? `${Math.round(anode.temperature)}C ACTIVE` : `${Math.round(anode.temperature)}C IDLE`, 0, anode.height + 13);
+    context.fillText(`${Math.round(anode.temperature)}C ${anode.state.toUpperCase()}`, 0, anode.height + 13);
 
     if (anode.collisionFlash > 0) {
       context.strokeStyle = "#ffffff";
@@ -936,6 +974,24 @@ function drawCapstanInteractionHud() {
     context.fillText("[ E ] ACTIVATE CAPSTAN", displayWidth * 0.5, displayHeight * 0.18 + 21);
     context.textAlign = "left";
   }
+}
+
+function drawAnodeHazardHud() {
+  const hottest = anodes.reduce((highest, anode) => anode.temperature > highest.temperature ? anode : highest, anodes[0] || { temperature: 32, state: "normal", id: "-" });
+  if (!hottest) return;
+
+  const warning = hottest.state === "warning" || hottest.state === "overheat";
+  if (!warning) return;
+  const overheat = hottest.state === "overheat";
+  context.fillStyle = overheat ? "rgba(255, 58, 58, 0.22)" : "rgba(255, 177, 74, 0.18)";
+  context.fillRect(displayWidth * 0.5 - 110, displayHeight * 0.34, 220, 34);
+  context.strokeStyle = overheat ? "#ff5b67" : "#ffb14a";
+  context.strokeRect(displayWidth * 0.5 - 110, displayHeight * 0.34, 220, 34);
+  context.fillStyle = overheat ? "#ff5b67" : "#ffe1a3";
+  context.font = "700 10px monospace";
+  context.textAlign = "center";
+  context.fillText(overheat ? `ANODE OVERHEAT // ${hottest.id.toUpperCase()}` : `ANODE WARNING // ${hottest.id.toUpperCase()}`, displayWidth * 0.5, displayHeight * 0.34 + 21);
+  context.textAlign = "left";
 }
 
 function drawLabDetails() {
@@ -1116,6 +1172,7 @@ function render(elapsedTime) {
   drawBarge(elapsedTime);
   drawCapstan(elapsedTime);
   drawLabDetails();
+  drawAnodeHazardHud();
   drawHaulProgressHud();
   drawBarrierPhaseHud();
   drawCapstanInteractionHud();
