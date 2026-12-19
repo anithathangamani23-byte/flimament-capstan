@@ -9,15 +9,36 @@ const temperature = document.getElementById("temperature");
 
 let displayWidth = 0;
 let displayHeight = 0;
+let pixelRatio = 1;
+let lastTimestamp = 0;
 
 function resizeCanvas() {
-  const bounds = canvas.getBoundingClientRect();
-  const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+  if (!canvas) return;
 
-  displayWidth = Math.max(1, Math.round(bounds.width));
-  displayHeight = Math.max(1, Math.round(bounds.height));
+  const bounds = canvas.getBoundingClientRect();
+  const nextWidth = Math.max(1, Math.round(bounds.width));
+  const nextHeight = Math.max(1, Math.round(bounds.height));
+  const nextPixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+
+  if (
+    nextWidth === displayWidth
+    && nextHeight === displayHeight
+    && nextPixelRatio === pixelRatio
+  ) return;
+
+  displayWidth = nextWidth;
+  displayHeight = nextHeight;
+  pixelRatio = nextPixelRatio;
   canvas.width = Math.round(displayWidth * pixelRatio);
   canvas.height = Math.round(displayHeight * pixelRatio);
+  context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+}
+
+function clearCanvas() {
+  context.save();
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  context.restore();
   context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
 }
 
@@ -97,11 +118,26 @@ function drawLabDetails() {
   context.stroke();
 }
 
-function render(time = 0) {
+function update(deltaTime, elapsedTime) {
+  const variation = Math.sin(elapsedTime * 0.0007) * 0.08;
+  temperature.textContent = `${(21.6 + variation).toFixed(1)}°C`;
+}
+
+function render(elapsedTime) {
+  clearCanvas();
   drawGrid();
-  drawAmbientMachine(time);
+  drawAmbientMachine(elapsedTime);
   drawLabDetails();
-  requestAnimationFrame(render);
+}
+
+function gameLoop(timestamp) {
+  if (!lastTimestamp) lastTimestamp = timestamp;
+  const deltaTime = Math.min((timestamp - lastTimestamp) / 1000, 0.1);
+  lastTimestamp = timestamp;
+
+  update(deltaTime, timestamp);
+  render(timestamp);
+  window.requestAnimationFrame(gameLoop);
 }
 
 function completeLoading() {
@@ -123,18 +159,22 @@ function completeLoading() {
   });
 }
 
-function updateTemperature(time) {
-  const variation = Math.sin(time * 0.0007) * 0.08;
-  temperature.textContent = `${(21.6 + variation).toFixed(1)}°C`;
+function initializeGame() {
+  if (!canvas || !context) {
+    console.error("Unable to initialize the HTML5 Canvas.");
+    return;
+  }
+
+  resizeCanvas();
+  completeLoading();
+  window.addEventListener("resize", resizeCanvas);
+
+  if ("ResizeObserver" in window) {
+    const resizeObserver = new ResizeObserver(resizeCanvas);
+    resizeObserver.observe(canvas);
+  }
+
+  window.requestAnimationFrame(gameLoop);
 }
 
-window.addEventListener("resize", resizeCanvas);
-resizeCanvas();
-completeLoading();
-
-requestAnimationFrame(function animationLoop(time) {
-  updateTemperature(time);
-  requestAnimationFrame(animationLoop);
-});
-
-render();
+initializeGame();
