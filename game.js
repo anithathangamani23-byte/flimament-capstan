@@ -41,6 +41,15 @@ const barge = {
   destinationX: 0
 };
 
+const currentSystem = {
+  difficulty: 1,
+  baseStrength: 0.32,
+  strength: 0,
+  phase: 0,
+  direction: 1,
+  force: 0
+};
+
 const hauling = {
   pullForce: 180,
   minimumForce: 12,
@@ -572,6 +581,33 @@ function drawAtmosphericLighting(time) {
   context.restore();
 }
 
+function updateCurrent(deltaTime, elapsedTime) {
+  currentSystem.phase += deltaTime * (0.32 + currentSystem.difficulty * 0.08);
+  const slowWave = Math.sin(currentSystem.phase);
+  const crossWave = Math.sin(currentSystem.phase * 0.43 + 1.7);
+  const normalizedStrength = 0.5 + 0.5 * (slowWave * 0.72 + crossWave * 0.28);
+  currentSystem.strength = Math.max(0, Math.min(1, normalizedStrength * currentSystem.difficulty));
+  currentSystem.force = currentSystem.strength * (18 + 22 * currentSystem.difficulty);
+}
+
+function drawCurrentEffects(time) {
+  context.save();
+  context.globalAlpha = 0.18 + currentSystem.strength * 0.32;
+  context.strokeStyle = "#77d8cb";
+  context.lineWidth = 1;
+  const offset = (time * (0.025 + currentSystem.strength * 0.035)) % 54;
+
+  for (let y = displayHeight * 0.24; y < getFloorY() - 25; y += 38) {
+    context.beginPath();
+    for (let x = -60 + offset; x < displayWidth + 60; x += 54) {
+      context.moveTo(x, y);
+      context.quadraticCurveTo(x + 18, y - 8 - currentSystem.strength * 5, x + 36, y);
+    }
+    context.stroke();
+  }
+  context.restore();
+}
+
 function drawHaulProgressHud() {
   const routeDistance = Math.max(1, barge.startX - (barge.destinationX - barge.width * 0.5));
   barge.progress = Math.max(0, Math.min(1, (barge.startX - barge.x) / routeDistance));
@@ -590,6 +626,11 @@ function drawHaulProgressHud() {
   context.fillRect(x + 8, y + 15, width - 16, 5);
   context.fillStyle = "#ffb14a";
   context.fillRect(x + 8, y + 15, (width - 16) * barge.progress, 5);
+
+  const currentLabel = currentSystem.strength < 0.34 ? "LOW" : currentSystem.strength < 0.67 ? "MODERATE" : "STRONG";
+  context.fillStyle = "#77d8cb";
+  context.font = "700 8px monospace";
+  context.fillText(`CURRENT ${currentLabel} ${Math.round(currentSystem.strength * 100)}%`, x, y - 7);
 }
 
 function drawCapstanInteractionHud() {
@@ -671,6 +712,7 @@ function update(deltaTime, elapsedTime) {
   player.y += player.velocityY * deltaTime;
   player.grounded = false;
 
+  updateCurrent(deltaTime, elapsedTime);
   const floor = createPlatform(0, getFloorY(), displayWidth, displayHeight - getFloorY(), "floor");
   capstan.active = isPlayerInCapstanRange();
   if (!capstan.active) capstan.engaged = false;
@@ -681,7 +723,7 @@ function update(deltaTime, elapsedTime) {
     capstan.chainLength = Math.max(capstan.chainMinLength, capstan.chainLength - 18 * deltaTime);
     capstan.tension = Math.min(capstan.tensionMax, capstan.tension + 0.32 * deltaTime);
 
-    const resistance = barge.weight * (0.65 + barge.currentResistance) + hauling.dragCoefficient * barge.weight;
+    const resistance = barge.weight * (0.65 + barge.currentResistance) + hauling.dragCoefficient * barge.weight + currentSystem.force;
     const availableForce = hauling.pullForce * capstan.tension * hauling.mechanicalEfficiency;
     if (availableForce >= hauling.minimumForce + resistance * 0.08) {
       const netForce = availableForce - resistance;
@@ -694,6 +736,7 @@ function update(deltaTime, elapsedTime) {
   }
 
   barge.velocity -= barge.velocity * (1.8 + barge.currentResistance) * deltaTime;
+  barge.velocity += currentSystem.force * currentSystem.direction / barge.weight * deltaTime;
   if (Math.abs(barge.velocity) < 0.05) barge.velocity = 0;
   barge.x += barge.velocity * deltaTime;
   barge.x = Math.max(barge.destinationX - barge.width * 0.5, Math.min(displayWidth - barge.width - 12, barge.x));
@@ -788,6 +831,7 @@ function render(elapsedTime) {
   drawPlatforms();
   drawTungstenMachinery(elapsedTime);
   drawAtmosphericLighting(elapsedTime);
+  drawCurrentEffects(elapsedTime);
   drawDestination();
   drawBarge(elapsedTime);
   drawCapstan(elapsedTime);
