@@ -12,6 +12,23 @@ let displayHeight = 0;
 let pixelRatio = 1;
 let lastTimestamp = 0;
 
+const player = {
+  x: 0,
+  y: 0,
+  width: 30,
+  height: 58,
+  speed: 220,
+  facing: 1,
+  state: "idle",
+  initialized: false
+};
+
+const keys = new Set();
+
+function getFloorY() {
+  return displayHeight - Math.max(52, displayHeight * 0.13);
+}
+
 function resizeCanvas() {
   if (!canvas) return;
 
@@ -32,6 +49,16 @@ function resizeCanvas() {
   canvas.width = Math.round(displayWidth * pixelRatio);
   canvas.height = Math.round(displayHeight * pixelRatio);
   context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+
+  if (!player.initialized) {
+    player.width = Math.max(26, Math.min(34, displayWidth * 0.03));
+    player.height = player.width * 1.93;
+    player.x = displayWidth * 0.5 - player.width * 0.5;
+    player.initialized = true;
+  }
+
+  player.x = Math.max(0, Math.min(displayWidth - player.width, player.x));
+  player.y = getFloorY() - player.height;
 }
 
 function clearCanvas() {
@@ -294,6 +321,69 @@ function drawLabDetails() {
 function update(deltaTime, elapsedTime) {
   const variation = Math.sin(elapsedTime * 0.0007) * 0.08;
   temperature.textContent = `${(21.6 + variation).toFixed(1)}°C`;
+
+  const movingLeft = keys.has("ArrowLeft") || keys.has("KeyA");
+  const movingRight = keys.has("ArrowRight") || keys.has("KeyD");
+  const direction = (movingRight ? 1 : 0) - (movingLeft ? 1 : 0);
+
+  if (direction !== 0) {
+    player.x += direction * player.speed * deltaTime;
+    player.facing = direction;
+    player.state = "running";
+  } else {
+    player.state = "idle";
+  }
+
+  player.x = Math.max(0, Math.min(displayWidth - player.width, player.x));
+  player.y = getFloorY() - player.height;
+}
+
+function drawPlayer(time) {
+  const running = player.state === "running";
+  const stride = running ? Math.sin(time * 0.018) * 5 : 0;
+  const bob = running ? Math.sin(time * 0.036) * 1.5 : Math.sin(time * 0.003) * 0.6;
+
+  context.save();
+  context.translate(player.x + player.width * 0.5, player.y + player.height * 0.5 + bob);
+  context.scale(player.facing, 1);
+
+  context.fillStyle = "rgba(0, 0, 0, 0.32)";
+  context.beginPath();
+  context.ellipse(0, player.height * 0.49 - bob, player.width * 0.62, 5, 0, 0, Math.PI * 2);
+  context.fill();
+
+  context.fillStyle = "#26343a";
+  context.fillRect(-player.width * 0.34, -player.height * 0.08, player.width * 0.68, player.height * 0.38);
+
+  context.fillStyle = "#aeb9b5";
+  context.beginPath();
+  context.arc(0, -player.height * 0.30, player.width * 0.29, 0, Math.PI * 2);
+  context.fill();
+
+  context.fillStyle = "#11191d";
+  context.fillRect(player.width * 0.08, -player.height * 0.35, player.width * 0.23, player.height * 0.13);
+  context.fillStyle = "#77d8cb";
+  context.fillRect(player.width * 0.18, -player.height * 0.325, player.width * 0.09, 3);
+
+  context.strokeStyle = "#59676b";
+  context.lineWidth = 5;
+  context.beginPath();
+  context.moveTo(-player.width * 0.18, player.height * 0.27);
+  context.lineTo(-player.width * 0.18 + stride, player.height * 0.47);
+  context.moveTo(player.width * 0.18, player.height * 0.27);
+  context.lineTo(player.width * 0.18 - stride, player.height * 0.47);
+  context.stroke();
+
+  context.strokeStyle = "#ffb14a";
+  context.lineWidth = 2;
+  context.beginPath();
+  context.moveTo(-player.width * 0.31, 0);
+  context.lineTo(-player.width * 0.31, player.height * 0.28);
+  context.moveTo(player.width * 0.31, 0);
+  context.lineTo(player.width * 0.31, player.height * 0.28);
+  context.stroke();
+
+  context.restore();
 }
 
 function render(elapsedTime) {
@@ -304,6 +394,7 @@ function render(elapsedTime) {
   drawTungstenMachinery(elapsedTime);
   drawAtmosphericLighting(elapsedTime);
   drawLabDetails();
+  drawPlayer(elapsedTime);
 }
 
 function gameLoop(timestamp) {
@@ -344,6 +435,16 @@ function initializeGame() {
   resizeCanvas();
   completeLoading();
   window.addEventListener("resize", resizeCanvas);
+  window.addEventListener("keydown", (event) => {
+    if (["ArrowLeft", "ArrowRight", "KeyA", "KeyD"].includes(event.code)) {
+      event.preventDefault();
+      keys.add(event.code);
+    }
+  });
+  window.addEventListener("keyup", (event) => {
+    keys.delete(event.code);
+  });
+  window.addEventListener("blur", () => keys.clear());
 
   if ("ResizeObserver" in window) {
     const resizeObserver = new ResizeObserver(resizeCanvas);
