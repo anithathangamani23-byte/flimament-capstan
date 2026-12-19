@@ -217,9 +217,23 @@ function drawAmbientMachine(time) {
 function getPlatforms() {
   const platformWidth = Math.max(120, displayWidth * 0.19);
   return [
-    { x: displayWidth * 0.08, y: displayHeight * 0.68, width: platformWidth },
-    { x: displayWidth * 0.66, y: displayHeight * 0.62, width: platformWidth * 0.82 }
+    createPlatform(displayWidth * 0.08, displayHeight * 0.68, platformWidth, 14, "left-stage"),
+    createPlatform(displayWidth * 0.66, displayHeight * 0.62, platformWidth * 0.82, 14, "right-stage")
   ];
+}
+
+function createPlatform(x, y, width, height, id) {
+  return {
+    id,
+    x,
+    y,
+    width,
+    height,
+    left: x,
+    right: x + width,
+    top: y,
+    bottom: y + height
+  };
 }
 
 function drawPlatforms() {
@@ -376,25 +390,28 @@ function update(deltaTime, elapsedTime) {
   player.y += player.velocityY * deltaTime;
   player.grounded = false;
 
-  const surfaces = [{ y: getFloorY() }].concat(getPlatforms());
+  const floor = createPlatform(0, getFloorY(), displayWidth, displayHeight - getFloorY(), "floor");
+  const surfaces = [floor].concat(getPlatforms());
   const playerLeft = player.x;
   const playerRight = player.x + player.width;
   let landingSurface = null;
 
   for (const surface of surfaces) {
-    const surfaceLeft = surface.x ?? 0;
-    const surfaceRight = surface.x === undefined ? displayWidth : surface.x + surface.width;
-    const horizontallyAligned = playerRight > surfaceLeft && playerLeft < surfaceRight;
-    const crossedSurface = previousBottom <= surface.y + 3
-      && player.y + player.height >= surface.y;
+    const horizontallyAligned = playerRight > surface.left && playerLeft < surface.right;
+    const crossedSurface = previousBottom <= surface.top + 3
+      && player.y + player.height >= surface.top;
 
     if (horizontallyAligned && crossedSurface && player.velocityY >= 0) {
-      if (!landingSurface || surface.y < landingSurface.y) landingSurface = surface;
+      if (!landingSurface || surface.top < landingSurface.top) landingSurface = surface;
     }
   }
 
   if (landingSurface) {
-    player.y = landingSurface.y - player.height;
+    player.y = landingSurface.top - player.height;
+    player.velocityY = 0;
+    player.grounded = true;
+  } else if (player.y + player.height > getFloorY()) {
+    player.y = getFloorY() - player.height;
     player.velocityY = 0;
     player.grounded = true;
   }
