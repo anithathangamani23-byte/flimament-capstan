@@ -18,12 +18,25 @@ const player = {
   width: 30,
   height: 58,
   speed: 220,
+  velocityX: 0,
+  velocityY: 0,
   facing: 1,
   state: "idle",
+  grounded: true,
   initialized: false
 };
 
+const physics = {
+  gravity: 1050,
+  jumpStrength: 430,
+  groundAcceleration: 1500,
+  airAcceleration: 800,
+  groundDeceleration: 1900,
+  airDeceleration: 450
+};
+
 const keys = new Set();
+let jumpQueued = false;
 
 function getFloorY() {
   return displayHeight - Math.max(52, displayHeight * 0.13);
@@ -54,11 +67,13 @@ function resizeCanvas() {
     player.width = Math.max(26, Math.min(34, displayWidth * 0.03));
     player.height = player.width * 1.93;
     player.x = displayWidth * 0.5 - player.width * 0.5;
+    player.y = getFloorY() - player.height;
     player.initialized = true;
+  } else {
+    player.y = Math.min(player.y, getFloorY() - player.height);
   }
 
   player.x = Math.max(0, Math.min(displayWidth - player.width, player.x));
-  player.y = getFloorY() - player.height;
 }
 
 function clearCanvas() {
@@ -199,6 +214,14 @@ function drawAmbientMachine(time) {
   context.restore();
 }
 
+function getPlatforms() {
+  const platformWidth = Math.max(120, displayWidth * 0.19);
+  return [
+    { x: displayWidth * 0.08, y: displayHeight * 0.68, width: platformWidth },
+    { x: displayWidth * 0.66, y: displayHeight * 0.62, width: platformWidth * 0.82 }
+  ];
+}
+
 function drawPlatforms() {
   const floorHeight = Math.max(52, displayHeight * 0.13);
   const floorY = displayHeight - floorHeight;
@@ -219,11 +242,7 @@ function drawPlatforms() {
     context.stroke();
   }
 
-  const platformWidth = Math.max(120, displayWidth * 0.19);
-  const platforms = [
-    { x: displayWidth * 0.08, y: displayHeight * 0.68, width: platformWidth },
-    { x: displayWidth * 0.66, y: displayHeight * 0.62, width: platformWidth * 0.82 }
-  ];
+  const platforms = getPlatforms();
 
   platforms.forEach((platform) => {
     context.fillStyle = "#1b252b";
@@ -318,6 +337,12 @@ function drawLabDetails() {
   context.fillText("CHAMBER 01", displayWidth - 100, displayHeight - 24);
 }
 
+function moveToward(current, target, maximumDelta) {
+  if (current < target) return Math.min(target, current + maximumDelta);
+  if (current > target) return Math.max(target, current - maximumDelta);
+  return target;
+}
+
 function update(deltaTime, elapsedTime) {
   const variation = Math.sin(elapsedTime * 0.0007) * 0.08;
   temperature.textContent = `${(21.6 + variation).toFixed(1)}°C`;
@@ -326,16 +351,53 @@ function update(deltaTime, elapsedTime) {
   const movingRight = keys.has("ArrowRight") || keys.has("KeyD");
   const direction = (movingRight ? 1 : 0) - (movingLeft ? 1 : 0);
 
+  if (jumpQueued && player.grounded) {
+    player.velocityY = -physics.jumpStrength;
+    player.grounded = false;
+  }
+  jumpQueued = false;
+
+  const targetVelocityX = direction * player.speed;
   if (direction !== 0) {
-    player.x += direction * player.speed * deltaTime;
+    const acceleration = player.grounded ? physics.groundAcceleration : physics.airAcceleration;
+    player.velocityX = moveToward(player.velocityX, targetVelocityX, acceleration * deltaTime);
     player.facing = direction;
-    player.state = "running";
   } else {
-    player.state = "idle";
+    const deceleration = player.grounded ? physics.groundDeceleration : physics.airDeceleration;
+    player.velocityX = moveToward(player.velocityX, 0, deceleration * deltaTime);
   }
 
+  player.state = direction !== 0 && player.grounded ? "running" : "idle";
+  player.x += player.velocityX * deltaTime;
   player.x = Math.max(0, Math.min(displayWidth - player.width, player.x));
-  player.y = getFloorY() - player.height;
+
+  const previousBottom = player.y + player.height;
+  player.velocityY += physics.gravity * deltaTime;
+  player.y += player.velocityY * deltaTime;
+  player.grounded = false;
+
+  const surfaces = [{ y: getFloorY() }].concat(getPlatforms());
+  const playerLeft = player.x;
+  const playerRight = player.x + player.width;
+  let landingSurface = null;
+
+  for (const surface of surfaces) {
+    const surfaceLeft = surface.x ?? 0;
+    const surfaceRight = surface.x === undefined ? displayWidth : surface.x + surface.width;
+    const horizontallyAligned = playerRight > surfaceLeft && playerLeft < surfaceRight;
+    const crossedSurface = previousBottom <= surface.y + 3
+      && player.y + player.height >= surface.y;
+
+    if (horizontallyAligned && crossedSurface && player.velocityY >= 0) {
+      if (!landingSurface || surface.y < landingSurface.y) landingSurface = surface;
+    }
+  }
+
+  if (landingSurface) {
+    player.y = landingSurface.y - player.height;
+    player.velocityY = 0;
+    player.grounded = true;
+  }
 }
 
 function drawPlayer(time) {
@@ -439,6 +501,10 @@ function initializeGame() {
     if (["ArrowLeft", "ArrowRight", "KeyA", "KeyD"].includes(event.code)) {
       event.preventDefault();
       keys.add(event.code);
+    }
+    if (event.code === "Space" && !event.repeat) {
+      event.preventDefault();
+      jumpQueued = true;
     }
   });
   window.addEventListener("keyup", (event) => {
