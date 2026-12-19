@@ -34,9 +34,19 @@ const barge = {
   height: 56,
   weight: 18,
   velocity: 0,
-  currentResistance: 0,
+  currentResistance: 0.35,
+  startX: 0,
+  progress: 0,
   initialized: false,
   destinationX: 0
+};
+
+const hauling = {
+  pullForce: 180,
+  minimumForce: 12,
+  mechanicalEfficiency: 0.72,
+  dragCoefficient: 0.18,
+  maxSpeed: 18
 };
 
 const player = {
@@ -109,9 +119,11 @@ function resizeCanvas() {
   barge.destinationX = displayWidth * 0.65;
   if (!barge.initialized) {
     barge.x = displayWidth - barge.width - 18;
+    barge.startX = barge.x;
     barge.initialized = true;
   }
   barge.x = Math.max(barge.destinationX - barge.width * 0.5, Math.min(displayWidth - barge.width - 12, barge.x));
+  barge.startX = Math.max(barge.startX, barge.destinationX - barge.width * 0.5);
   barge.y = getFloorY() - barge.height - 4;
 }
 
@@ -560,6 +572,26 @@ function drawAtmosphericLighting(time) {
   context.restore();
 }
 
+function drawHaulProgressHud() {
+  const routeDistance = Math.max(1, barge.startX - (barge.destinationX - barge.width * 0.5));
+  barge.progress = Math.max(0, Math.min(1, (barge.startX - barge.x) / routeDistance));
+
+  const width = 190;
+  const x = 18;
+  const y = displayHeight - 42;
+  context.fillStyle = "rgba(7, 12, 15, 0.86)";
+  context.fillRect(x, y, width, 28);
+  context.strokeStyle = "rgba(119, 216, 203, 0.55)";
+  context.strokeRect(x, y, width, 28);
+  context.fillStyle = "#d9e2e3";
+  context.font = "700 8px monospace";
+  context.fillText(`BARGE HAUL ${Math.round(barge.progress * 100)}%`, x + 8, y + 10);
+  context.fillStyle = "#26343a";
+  context.fillRect(x + 8, y + 15, width - 16, 5);
+  context.fillStyle = "#ffb14a";
+  context.fillRect(x + 8, y + 15, (width - 16) * barge.progress, 5);
+}
+
 function drawCapstanInteractionHud() {
   const nearby = capstan.active;
   const engaged = nearby && capstan.engaged;
@@ -648,14 +680,21 @@ function update(deltaTime, elapsedTime) {
     capstan.rotationVelocity = Math.min(3.4, capstan.rotationVelocity + physicsRatchetAcceleration * deltaTime);
     capstan.chainLength = Math.max(capstan.chainMinLength, capstan.chainLength - 18 * deltaTime);
     capstan.tension = Math.min(capstan.tensionMax, capstan.tension + 0.32 * deltaTime);
-    const haulForce = (capstan.tension * 38) / barge.weight;
-    barge.velocity -= haulForce * deltaTime;
+
+    const resistance = barge.weight * (0.65 + barge.currentResistance) + hauling.dragCoefficient * barge.weight;
+    const availableForce = hauling.pullForce * capstan.tension * hauling.mechanicalEfficiency;
+    if (availableForce >= hauling.minimumForce + resistance * 0.08) {
+      const netForce = availableForce - resistance;
+      barge.velocity -= Math.max(0, netForce / barge.weight) * deltaTime;
+      barge.velocity = Math.max(-hauling.maxSpeed, barge.velocity);
+    }
   } else {
     capstan.rotationVelocity *= Math.pow(0.08, deltaTime);
     capstan.tension = Math.max(0.15, capstan.tension - 0.12 * deltaTime);
   }
 
-  barge.velocity -= barge.velocity * (0.35 + barge.currentResistance * 0.65) * deltaTime;
+  barge.velocity -= barge.velocity * (1.8 + barge.currentResistance) * deltaTime;
+  if (Math.abs(barge.velocity) < 0.05) barge.velocity = 0;
   barge.x += barge.velocity * deltaTime;
   barge.x = Math.max(barge.destinationX - barge.width * 0.5, Math.min(displayWidth - barge.width - 12, barge.x));
   if (barge.x <= barge.destinationX - barge.width * 0.5 || barge.x >= displayWidth - barge.width - 12) {
@@ -753,6 +792,7 @@ function render(elapsedTime) {
   drawBarge(elapsedTime);
   drawCapstan(elapsedTime);
   drawLabDetails();
+  drawHaulProgressHud();
   drawCapstanInteractionHud();
   drawPlayer(elapsedTime);
 }
