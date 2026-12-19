@@ -50,6 +50,30 @@ const currentSystem = {
   force: 0
 };
 
+const barrierTypes = {
+  red: { color: "#ff5b67", glow: "rgba(255, 91, 103, 0.58)", label: "RED" },
+  amber: { color: "#ffb14a", glow: "rgba(255, 177, 74, 0.58)", label: "AMBER" },
+  cyan: { color: "#77d8cb", glow: "rgba(119, 216, 203, 0.58)", label: "CYAN" }
+};
+
+function createBarrier(type, xRatio, yRatio, width, height, id) {
+  const typeData = barrierTypes[type];
+  return {
+    id,
+    type,
+    x: displayWidth * xRatio,
+    y: displayHeight * yRatio,
+    width,
+    height,
+    active: true,
+    color: typeData.color,
+    glow: typeData.glow,
+    label: typeData.label
+  };
+}
+
+let barriers = [];
+
 const hauling = {
   pullForce: 180,
   minimumForce: 12,
@@ -134,6 +158,12 @@ function resizeCanvas() {
   barge.x = Math.max(barge.destinationX - barge.width * 0.5, Math.min(displayWidth - barge.width - 12, barge.x));
   barge.startX = Math.max(barge.startX, barge.destinationX - barge.width * 0.5);
   barge.y = getFloorY() - barge.height - 4;
+
+  barriers = [
+    createBarrier("red", 0.38, 0.43, 12, Math.max(96, displayHeight * 0.28), "red-lab"),
+    createBarrier("amber", 0.52, 0.36, 12, Math.max(112, displayHeight * 0.34), "amber-lab"),
+    createBarrier("cyan", 0.72, 0.48, 12, Math.max(82, displayHeight * 0.22), "cyan-lab")
+  ];
 }
 
 function clearCanvas() {
@@ -608,6 +638,63 @@ function drawCurrentEffects(time) {
   context.restore();
 }
 
+function drawBarriers(time) {
+  barriers.forEach((barrier, index) => {
+    if (!barrier.active) return;
+    const pulse = 0.68 + Math.sin(time * 0.004 + index * 1.7) * 0.22;
+
+    context.save();
+    context.shadowColor = barrier.glow;
+    context.shadowBlur = 18 * pulse;
+    context.fillStyle = barrier.glow;
+    context.fillRect(barrier.x - 3, barrier.y, barrier.width + 6, barrier.height);
+
+    context.shadowBlur = 8;
+    context.fillStyle = barrier.color;
+    context.fillRect(barrier.x, barrier.y, barrier.width, barrier.height);
+    context.shadowBlur = 0;
+
+    context.strokeStyle = barrier.color;
+    context.globalAlpha = 0.45;
+    context.lineWidth = 1;
+    for (let segment = barrier.y + 8; segment < barrier.y + barrier.height; segment += 18) {
+      const offset = ((time * 0.03 + index * 11) % 18);
+      context.beginPath();
+      context.moveTo(barrier.x - 7, segment + offset * 0.25);
+      context.lineTo(barrier.x + barrier.width + 7, segment - offset * 0.25);
+      context.stroke();
+    }
+
+    context.globalAlpha = 1;
+    context.fillStyle = barrier.color;
+    context.font = "700 8px monospace";
+    context.textAlign = "center";
+    context.fillText(barrier.label, barrier.x + barrier.width * 0.5, barrier.y - 9);
+    context.textAlign = "left";
+    context.restore();
+  });
+}
+
+function resolveBarrierCollisions() {
+  barriers.forEach((barrier) => {
+    if (!barrier.active) return;
+    const playerRight = player.x + player.width;
+    const playerBottom = player.y + player.height;
+    const overlapsX = playerRight > barrier.x && player.x < barrier.x + barrier.width;
+    const overlapsY = playerBottom > barrier.y && player.y < barrier.y + barrier.height;
+    if (!overlapsX || !overlapsY) return;
+
+    const playerCenter = player.x + player.width * 0.5;
+    const barrierCenter = barrier.x + barrier.width * 0.5;
+    if (playerCenter < barrierCenter) {
+      player.x = barrier.x - player.width;
+    } else {
+      player.x = barrier.x + barrier.width;
+    }
+    player.velocityX = 0;
+  });
+}
+
 function drawHaulProgressHud() {
   const routeDistance = Math.max(1, barge.startX - (barge.destinationX - barge.width * 0.5));
   barge.progress = Math.max(0, Math.min(1, (barge.startX - barge.x) / routeDistance));
@@ -765,6 +852,8 @@ function update(deltaTime, elapsedTime) {
     }
   }
 
+  resolveBarrierCollisions();
+
   if (landingSurface) {
     player.y = landingSurface.top - player.height;
     player.velocityY = 0;
@@ -832,6 +921,7 @@ function render(elapsedTime) {
   drawTungstenMachinery(elapsedTime);
   drawAtmosphericLighting(elapsedTime);
   drawCurrentEffects(elapsedTime);
+  drawBarriers(elapsedTime);
   drawDestination();
   drawBarge(elapsedTime);
   drawCapstan(elapsedTime);
