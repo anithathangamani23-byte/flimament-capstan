@@ -66,6 +66,7 @@ function createBarrier(type, xRatio, yRatio, width, height, id) {
     width,
     height,
     active: true,
+    collisionFlash: 0,
     color: typeData.color,
     glow: typeData.glow,
     label: typeData.label
@@ -77,6 +78,11 @@ let barriers = [];
 const phaseProfiles = {
   1: { red: 8, amber: 6, cyan: 7, warning: 2 },
   2: { red: 6, amber: 5, cyan: 5, warning: 1.5 }
+};
+
+const barrierRules = {
+  1: { playerCollision: true, bargeCollision: true, safeMatchingType: true },
+  2: { playerCollision: true, bargeCollision: true, safeMatchingType: true }
 };
 
 const barrierPhases = {
@@ -684,11 +690,20 @@ function drawBarriers(time) {
     context.textAlign = "center";
     context.fillText(barrier.label, barrier.x + barrier.width * 0.5, barrier.y - 9);
     context.textAlign = "left";
+
+    if (barrier.collisionFlash > 0) {
+      context.strokeStyle = "#ffffff";
+      context.lineWidth = 3;
+      context.strokeRect(barrier.x - 5, barrier.y - 5, barrier.width + 10, barrier.height + 10);
+      barrier.collisionFlash -= 0.016;
+    }
     context.restore();
   });
 }
 
 function resolveBarrierCollisions() {
+  const rules = barrierRules[barrierPhases.level] || barrierRules[1];
+  if (!rules.playerCollision) return;
   barriers.forEach((barrier) => {
     if (!barrier.active) return;
     const playerRight = player.x + player.width;
@@ -705,6 +720,27 @@ function resolveBarrierCollisions() {
       player.x = barrier.x + barrier.width;
     }
     player.velocityX = 0;
+    barrier.collisionFlash = 0.3;
+  });
+}
+
+function resolveBargeBarrierCollisions() {
+  const rules = barrierRules[barrierPhases.level] || barrierRules[1];
+  if (!rules.bargeCollision) return;
+  barriers.forEach((barrier) => {
+    if (!barrier.active) return;
+    const bargeLeft = barge.x;
+    const bargeRight = barge.x + barge.width;
+    const verticalOverlap = barge.y + barge.height > barrier.y
+      && barge.y < barrier.y + barrier.height;
+    const horizontalOverlap = bargeRight > barrier.x && bargeLeft < barrier.x + barrier.width;
+    if (!verticalOverlap || !horizontalOverlap) return;
+
+    if (barge.velocity < 0) {
+      barge.x = barrier.x + barrier.width;
+      barge.velocity = 0;
+      barrier.collisionFlash = 0.3;
+    }
   });
 }
 
@@ -719,8 +755,11 @@ function updateBarrierPhases(deltaTime) {
     barrierPhases.index = (barrierPhases.index + 1) % barrierPhases.names.length;
   }
 
+  const activeName = barrierPhases.names[barrierPhases.index];
   barriers.forEach((barrier) => {
-    barrier.active = barrier.type === barrierPhases.names[barrierPhases.index];
+    barrier.active = barrierRules[barrierPhases.level].safeMatchingType
+      ? barrier.type !== activeName
+      : barrier.type === activeName;
   });
 }
 
@@ -907,6 +946,7 @@ function update(deltaTime, elapsedTime) {
   }
 
   resolveBarrierCollisions();
+  resolveBargeBarrierCollisions();
 
   if (landingSurface) {
     player.y = landingSurface.top - player.height;
