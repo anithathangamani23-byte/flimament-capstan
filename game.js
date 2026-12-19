@@ -12,6 +12,12 @@ let displayHeight = 0;
 let pixelRatio = 1;
 let lastTimestamp = 0;
 
+const capstan = {
+  rotation: 0,
+  interactionRange: 105,
+  active: false
+};
+
 const player = {
   x: 0,
   y: 0,
@@ -272,6 +278,88 @@ function drawPlatforms() {
   });
 }
 
+function getCapstan() {
+  const width = Math.max(74, Math.min(112, displayWidth * 0.095));
+  return {
+    x: displayWidth * 0.5,
+    y: getFloorY() - Math.max(68, width * 0.78),
+    width,
+    height: width * 0.78,
+    drumRadius: width * 0.22
+  };
+}
+
+function isPlayerInCapstanRange() {
+  const mechanism = getCapstan();
+  const playerCenterX = player.x + player.width * 0.5;
+  const playerCenterY = player.y + player.height * 0.5;
+  const distance = Math.hypot(playerCenterX - mechanism.x, playerCenterY - mechanism.y);
+  return distance <= capstan.interactionRange;
+}
+
+function drawCapstan(time) {
+  const mechanism = getCapstan();
+  const inRange = isPlayerInCapstanRange();
+  const pulse = 0.72 + Math.sin(time * 0.005) * 0.18;
+
+  context.save();
+  context.translate(mechanism.x, mechanism.y);
+
+  if (inRange) {
+    context.setLineDash([5, 7]);
+    context.strokeStyle = "rgba(119, 216, 203, 0.5)";
+    context.lineWidth = 1;
+    context.beginPath();
+    context.arc(0, 0, capstan.interactionRange, 0, Math.PI * 2);
+    context.stroke();
+    context.setLineDash([]);
+  }
+
+  context.fillStyle = "#11181d";
+  context.fillRect(-mechanism.width * 0.5 - 10, mechanism.height * 0.18, 10, mechanism.height * 0.82);
+  context.fillRect(mechanism.width * 0.5, mechanism.height * 0.18, 10, mechanism.height * 0.82);
+  context.fillStyle = "#455158";
+  context.fillRect(-mechanism.width * 0.5 - 14, mechanism.height * 0.14, mechanism.width + 28, 12);
+
+  context.fillStyle = "#1a2328";
+  context.fillRect(-mechanism.width * 0.43, -mechanism.height * 0.32, mechanism.width * 0.86, mechanism.height * 0.62);
+  context.strokeStyle = "#68777c";
+  context.lineWidth = 3;
+  context.strokeRect(-mechanism.width * 0.43, -mechanism.height * 0.32, mechanism.width * 0.86, mechanism.height * 0.62);
+
+  context.save();
+  context.rotate(capstan.rotation);
+  context.fillStyle = "#2c393f";
+  context.beginPath();
+  context.ellipse(0, 0, mechanism.drumRadius, mechanism.drumRadius * 0.72, 0, 0, Math.PI * 2);
+  context.fill();
+  context.strokeStyle = "#78878b";
+  context.lineWidth = 2;
+  context.beginPath();
+  for (let spoke = 0; spoke < 8; spoke++) {
+    const angle = spoke * Math.PI / 4;
+    context.moveTo(Math.cos(angle) * mechanism.drumRadius * 0.18, Math.sin(angle) * mechanism.drumRadius * 0.18);
+    context.lineTo(Math.cos(angle) * mechanism.drumRadius * 0.82, Math.sin(angle) * mechanism.drumRadius * 0.82);
+  }
+  context.stroke();
+  context.restore();
+
+  context.shadowColor = "#ff9d2e";
+  context.shadowBlur = 16 * pulse;
+  context.strokeStyle = `rgba(255, 177, 74, ${0.75 + pulse * 0.2})`;
+  context.lineWidth = 4;
+  context.beginPath();
+  context.moveTo(-mechanism.drumRadius * 0.55, -mechanism.drumRadius * 0.85);
+  context.quadraticCurveTo(0, -mechanism.drumRadius * 1.45, mechanism.drumRadius * 0.55, -mechanism.drumRadius * 0.85);
+  context.stroke();
+  context.shadowBlur = 0;
+
+  context.fillStyle = inRange ? "#77d8cb" : "#5f6d70";
+  context.fillRect(mechanism.width * 0.31, -mechanism.height * 0.18, 7, 7);
+
+  context.restore();
+}
+
 function drawTungstenMachinery(time) {
   const pulse = 0.68 + Math.sin(time * 0.004) * 0.22;
   const machines = [
@@ -391,6 +479,9 @@ function update(deltaTime, elapsedTime) {
   player.grounded = false;
 
   const floor = createPlatform(0, getFloorY(), displayWidth, displayHeight - getFloorY(), "floor");
+  capstan.rotation += deltaTime * 0.65;
+  capstan.active = isPlayerInCapstanRange();
+
   const surfaces = [floor].concat(getPlatforms());
   const playerLeft = player.x;
   const playerRight = player.x + player.width;
@@ -472,6 +563,7 @@ function render(elapsedTime) {
   drawPlatforms();
   drawTungstenMachinery(elapsedTime);
   drawAtmosphericLighting(elapsedTime);
+  drawCapstan(elapsedTime);
   drawLabDetails();
   drawPlayer(elapsedTime);
 }
