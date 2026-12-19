@@ -74,6 +74,19 @@ function createBarrier(type, xRatio, yRatio, width, height, id) {
 
 let barriers = [];
 
+const phaseProfiles = {
+  1: { red: 8, amber: 6, cyan: 7, warning: 2 },
+  2: { red: 6, amber: 5, cyan: 5, warning: 1.5 }
+};
+
+const barrierPhases = {
+  level: 1,
+  names: ["red", "amber", "cyan"],
+  index: 0,
+  elapsed: 0,
+  warningDuration: 2
+};
+
 const hauling = {
   pullForce: 180,
   minimumForce: 12,
@@ -695,6 +708,46 @@ function resolveBarrierCollisions() {
   });
 }
 
+function updateBarrierPhases(deltaTime) {
+  const profile = phaseProfiles[barrierPhases.level] || phaseProfiles[1];
+  barrierPhases.warningDuration = profile.warning;
+  const currentName = barrierPhases.names[barrierPhases.index];
+  barrierPhases.elapsed += deltaTime;
+
+  if (barrierPhases.elapsed >= profile[currentName]) {
+    barrierPhases.elapsed = 0;
+    barrierPhases.index = (barrierPhases.index + 1) % barrierPhases.names.length;
+  }
+
+  barriers.forEach((barrier) => {
+    barrier.active = barrier.type === barrierPhases.names[barrierPhases.index];
+  });
+}
+
+function drawBarrierPhaseHud() {
+  const profile = phaseProfiles[barrierPhases.level] || phaseProfiles[1];
+  const currentName = barrierPhases.names[barrierPhases.index];
+  const nextName = barrierPhases.names[(barrierPhases.index + 1) % barrierPhases.names.length];
+  const duration = profile[currentName];
+  const remaining = Math.max(0, duration - barrierPhases.elapsed);
+  const warning = remaining <= barrierPhases.warningDuration;
+
+  const x = displayWidth * 0.5 - 90;
+  const y = 78;
+  context.fillStyle = warning ? "rgba(255, 177, 74, 0.18)" : "rgba(7, 12, 15, 0.86)";
+  context.fillRect(x, y, 180, 38);
+  context.strokeStyle = barrierTypes[currentName].color;
+  context.strokeRect(x, y, 180, 38);
+  context.fillStyle = barrierTypes[currentName].color;
+  context.font = "700 11px monospace";
+  context.textAlign = "center";
+  context.fillText(warning ? `WARNING // ${nextName.toUpperCase()} NEXT` : `${currentName.toUpperCase()} PHASE`, displayWidth * 0.5, y + 15);
+  context.fillStyle = "#d9e2e3";
+  context.font = "9px monospace";
+  context.fillText(`LVL ${barrierPhases.level}  //  ${remaining.toFixed(1)}s`, displayWidth * 0.5, y + 29);
+  context.textAlign = "left";
+}
+
 function drawHaulProgressHud() {
   const routeDistance = Math.max(1, barge.startX - (barge.destinationX - barge.width * 0.5));
   barge.progress = Math.max(0, Math.min(1, (barge.startX - barge.x) / routeDistance));
@@ -767,6 +820,7 @@ function moveToward(current, target, maximumDelta) {
 }
 
 function update(deltaTime, elapsedTime) {
+  updateBarrierPhases(deltaTime);
   const variation = Math.sin(elapsedTime * 0.0007) * 0.08;
   temperature.textContent = `${(21.6 + variation).toFixed(1)}°C`;
 
@@ -927,6 +981,7 @@ function render(elapsedTime) {
   drawCapstan(elapsedTime);
   drawLabDetails();
   drawHaulProgressHud();
+  drawBarrierPhaseHud();
   drawCapstanInteractionHud();
   drawPlayer(elapsedTime);
 }
