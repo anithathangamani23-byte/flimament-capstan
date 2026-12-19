@@ -74,6 +74,21 @@ function createBarrier(type, xRatio, yRatio, width, height, id) {
 }
 
 let barriers = [];
+let anodes = [];
+
+function createAnode(xRatio, yRatio, width, height, id) {
+  return {
+    id,
+    x: displayWidth * xRatio,
+    y: displayHeight * yRatio,
+    width,
+    height,
+    temperature: 32,
+    activeTemperature: 92,
+    active: false,
+    collisionFlash: 0
+  };
+}
 
 const phaseProfiles = {
   1: { red: 8, amber: 6, cyan: 7, warning: 2 },
@@ -182,6 +197,10 @@ function resizeCanvas() {
     createBarrier("red", 0.38, 0.43, 12, Math.max(96, displayHeight * 0.28), "red-lab"),
     createBarrier("amber", 0.52, 0.36, 12, Math.max(112, displayHeight * 0.34), "amber-lab"),
     createBarrier("cyan", 0.72, 0.48, 12, Math.max(82, displayHeight * 0.22), "cyan-lab")
+  ];
+  anodes = [
+    createAnode(0.28, 0.61, 34, 58, "anode-a"),
+    createAnode(0.82, 0.56, 38, 66, "anode-b")
   ];
 }
 
@@ -701,6 +720,80 @@ function drawBarriers(time) {
   });
 }
 
+function updateAnodes(deltaTime) {
+  anodes.forEach((anode, index) => {
+    anode.active = capstan.ratchetActive || (capstan.active && capstan.engaged);
+    const targetTemperature = anode.active
+      ? anode.activeTemperature + index * 7
+      : 32;
+    const temperatureDelta = (targetTemperature - anode.temperature) * Math.min(1, deltaTime * (anode.active ? 0.9 : 0.55));
+    anode.temperature += temperatureDelta;
+    if (anode.collisionFlash > 0) anode.collisionFlash -= deltaTime;
+  });
+}
+
+function resolveAnodeCollisions() {
+  anodes.forEach((anode) => {
+    const playerRight = player.x + player.width;
+    const playerBottom = player.y + player.height;
+    const overlapsX = playerRight > anode.x && player.x < anode.x + anode.width;
+    const overlapsY = playerBottom > anode.y && player.y < anode.y + anode.height;
+    if (!overlapsX || !overlapsY) return;
+
+    const playerCenter = player.x + player.width * 0.5;
+    const anodeCenter = anode.x + anode.width * 0.5;
+    player.x = playerCenter < anodeCenter ? anode.x - player.width : anode.x + anode.width;
+    player.velocityX = 0;
+    anode.collisionFlash = 0.28;
+  });
+}
+
+function drawAnodes(time) {
+  anodes.forEach((anode, index) => {
+    const heat = Math.max(0, Math.min(1, (anode.temperature - 32) / 70));
+    const pulse = 0.68 + Math.sin(time * (anode.active ? 0.009 : 0.003) + index) * 0.22;
+
+    context.save();
+    context.translate(anode.x + anode.width * 0.5, anode.y);
+    context.shadowColor = anode.active ? `rgba(255, 132, 74, ${0.35 + heat * 0.5})` : "rgba(119, 216, 203, 0.18)";
+    context.shadowBlur = anode.active ? 18 * pulse : 6;
+
+    context.fillStyle = anode.active
+      ? `rgba(255, 177, 74, ${0.12 + heat * 0.12})`
+      : "rgba(119, 216, 203, 0.08)";
+    context.strokeStyle = anode.active ? "rgba(255, 177, 74, 0.72)" : "rgba(194, 224, 219, 0.42)";
+    context.lineWidth = 2;
+
+    context.beginPath();
+    context.moveTo(-anode.width * 0.38, anode.height);
+    context.lineTo(-anode.width * 0.38, anode.height * 0.22);
+    context.quadraticCurveTo(0, -anode.height * 0.08, anode.width * 0.38, anode.height * 0.22);
+    context.lineTo(anode.width * 0.38, anode.height);
+    context.closePath();
+    context.fill();
+    context.stroke();
+
+    context.shadowBlur = anode.active ? 14 : 4;
+    context.fillStyle = anode.active ? "#ffd36f" : "#77d8cb";
+    context.beginPath();
+    context.arc(0, anode.height * 0.52, 3 + heat * 3, 0, Math.PI * 2);
+    context.fill();
+
+    context.shadowBlur = 0;
+    context.fillStyle = anode.active ? "rgba(255, 177, 74, 0.8)" : "rgba(202, 216, 213, 0.45)";
+    context.font = "700 7px monospace";
+    context.textAlign = "center";
+    context.fillText(anode.active ? `${Math.round(anode.temperature)}C ACTIVE` : `${Math.round(anode.temperature)}C IDLE`, 0, anode.height + 13);
+
+    if (anode.collisionFlash > 0) {
+      context.strokeStyle = "#ffffff";
+      context.lineWidth = 2;
+      context.strokeRect(-anode.width * 0.5 - 4, -4, anode.width + 8, anode.height + 8);
+    }
+    context.restore();
+  });
+}
+
 function resolveBarrierCollisions() {
   const rules = barrierRules[barrierPhases.level] || barrierRules[1];
   if (!rules.playerCollision) return;
@@ -860,6 +953,7 @@ function moveToward(current, target, maximumDelta) {
 
 function update(deltaTime, elapsedTime) {
   updateBarrierPhases(deltaTime);
+  updateAnodes(deltaTime);
   const variation = Math.sin(elapsedTime * 0.0007) * 0.08;
   temperature.textContent = `${(21.6 + variation).toFixed(1)}°C`;
 
@@ -946,6 +1040,7 @@ function update(deltaTime, elapsedTime) {
   }
 
   resolveBarrierCollisions();
+  resolveAnodeCollisions();
   resolveBargeBarrierCollisions();
 
   if (landingSurface) {
@@ -1016,6 +1111,7 @@ function render(elapsedTime) {
   drawAtmosphericLighting(elapsedTime);
   drawCurrentEffects(elapsedTime);
   drawBarriers(elapsedTime);
+  drawAnodes(elapsedTime);
   drawDestination();
   drawBarge(elapsedTime);
   drawCapstan(elapsedTime);
