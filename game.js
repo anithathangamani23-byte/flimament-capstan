@@ -14,8 +14,16 @@ let lastTimestamp = 0;
 
 const capstan = {
   rotation: 0,
+  rotationVelocity: 0,
   interactionRange: 105,
-  active: false
+  active: false,
+  ratchetActive: false,
+  ratchetPulse: 0,
+  chainLength: 260,
+  chainMinLength: 110,
+  chainMaxLength: 360,
+  tension: 0.35,
+  tensionMax: 1
 };
 
 const player = {
@@ -31,6 +39,8 @@ const player = {
   grounded: true,
   initialized: false
 };
+
+const physicsRatchetAcceleration = 18;
 
 const physics = {
   gravity: 1050,
@@ -297,6 +307,44 @@ function isPlayerInCapstanRange() {
   return distance <= capstan.interactionRange;
 }
 
+function drawAnchorChain(mechanism) {
+  const chainStartX = mechanism.x + mechanism.width * 0.5;
+  const chainStartY = mechanism.y + mechanism.height * 0.05;
+  const availableLength = Math.max(100, Math.min(displayWidth - chainStartX - 18, capstan.chainLength));
+  const chainEndX = chainStartX + availableLength;
+  const chainEndY = getFloorY() - 12;
+
+  context.save();
+  context.lineWidth = 3;
+  context.strokeStyle = "#26343a";
+  context.beginPath();
+  context.moveTo(chainStartX, chainStartY);
+  context.lineTo(chainEndX - 18, chainStartY);
+  context.quadraticCurveTo(chainEndX - 4, chainStartY, chainEndX - 4, chainStartY + 28);
+  context.lineTo(chainEndX - 4, chainEndY);
+  context.stroke();
+
+  const linkCount = Math.max(5, Math.floor(availableLength / 18));
+  context.strokeStyle = "#758183";
+  context.lineWidth = 2;
+  for (let index = 0; index < linkCount; index++) {
+    const progress = index / Math.max(1, linkCount - 1);
+    const x = chainStartX + (chainEndX - chainStartX - 18) * progress;
+    const y = chainStartY + 2;
+    context.save();
+    context.translate(x, y);
+    context.rotate(Math.PI * 0.5);
+    context.beginPath();
+    context.ellipse(0, 0, 5, 8, 0, 0, Math.PI * 2);
+    context.stroke();
+    context.restore();
+  }
+
+  context.fillStyle = "#39474c";
+  context.fillRect(chainEndX - 12, chainEndY - 4, 16, 14);
+  context.restore();
+}
+
 function drawCapstan(time) {
   const mechanism = getCapstan();
   const inRange = isPlayerInCapstanRange();
@@ -357,7 +405,17 @@ function drawCapstan(time) {
   context.fillStyle = inRange ? "#77d8cb" : "#5f6d70";
   context.fillRect(mechanism.width * 0.31, -mechanism.height * 0.18, 7, 7);
 
+  if (capstan.ratchetPulse > 0) {
+    context.strokeStyle = `rgba(255, 177, 74, ${capstan.ratchetPulse})`;
+    context.lineWidth = 2;
+    context.beginPath();
+    context.moveTo(mechanism.width * 0.48, -mechanism.height * 0.34);
+    context.lineTo(mechanism.width * 0.62, -mechanism.height * 0.48);
+    context.stroke();
+  }
+
   context.restore();
+  drawAnchorChain(mechanism);
 }
 
 function drawTungstenMachinery(time) {
@@ -479,8 +537,23 @@ function update(deltaTime, elapsedTime) {
   player.grounded = false;
 
   const floor = createPlatform(0, getFloorY(), displayWidth, displayHeight - getFloorY(), "floor");
-  capstan.rotation += deltaTime * 0.65;
   capstan.active = isPlayerInCapstanRange();
+  const operatingRatchet = capstan.active && keys.has("KeyE");
+
+  if (operatingRatchet && capstan.chainLength > capstan.chainMinLength) {
+    capstan.rotationVelocity = Math.min(3.4, capstan.rotationVelocity + physicsRatchetAcceleration * deltaTime);
+    capstan.chainLength = Math.max(capstan.chainMinLength, capstan.chainLength - 18 * deltaTime);
+    capstan.tension = Math.min(capstan.tensionMax, capstan.tension + 0.32 * deltaTime);
+  } else {
+    capstan.rotationVelocity *= Math.pow(0.08, deltaTime);
+    capstan.tension = Math.max(0.15, capstan.tension - 0.12 * deltaTime);
+  }
+
+  capstan.rotation += capstan.rotationVelocity * deltaTime;
+  capstan.ratchetActive = operatingRatchet;
+  capstan.ratchetPulse = operatingRatchet
+    ? 0.55 + Math.sin(elapsedTime * 0.018) * 0.35
+    : Math.max(0, capstan.ratchetPulse - deltaTime * 2);
 
   const surfaces = [floor].concat(getPlatforms());
   const playerLeft = player.x;
@@ -607,7 +680,7 @@ function initializeGame() {
   completeLoading();
   window.addEventListener("resize", resizeCanvas);
   window.addEventListener("keydown", (event) => {
-    if (["ArrowLeft", "ArrowRight", "KeyA", "KeyD"].includes(event.code)) {
+    if (["ArrowLeft", "ArrowRight", "KeyA", "KeyD", "KeyE"].includes(event.code)) {
       event.preventDefault();
       keys.add(event.code);
     }
